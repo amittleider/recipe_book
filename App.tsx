@@ -15,6 +15,7 @@ import { flushUploads, resetMedia } from './src/data/mediaStore'
 import { clearRootFolder, getRootFolder, setRootFolder } from './src/storage/keychain'
 import type { RecipeDocument } from './src/lib/recipeDocument'
 import type { DriveFolder } from './src/types'
+import { useScreenWake } from './src/lib/screenWake'
 import { colors } from './src/theme'
 
 type Screen = 'loading' | 'auth' | 'folder' | 'sync' | 'list' | 'detail' | 'editor' | 'import'
@@ -23,6 +24,10 @@ type Screen = 'loading' | 'auth' | 'folder' | 'sync' | 'list' | 'detail' | 'edit
 const CACHED_SCREENS: Screen[] = ['list', 'detail', 'editor']
 
 export default function App() {
+  // A cookbook is read with floury hands and then put down for ten minutes
+  // while something browns, so the screen outlasts the step rather than the
+  // phone's own idle timer.
+  const noteActivity = useScreenWake()
   const [screen, setScreen] = useState<Screen>('loading')
   const [user, setUser] = useState<AuthUser | null>(null)
   const [rootFolder, setRootFolderState] = useState<DriveFolder | null>(null)
@@ -113,7 +118,17 @@ export default function App() {
   }
 
   return (
-    <View style={styles.app}>
+    <View
+      style={styles.app}
+      // Every touch in the app passes through the root's capture phase on its
+      // way down to whatever handles it, which is the one place that sees the
+      // cook still cooking. Reporting it and declining the responder leaves
+      // the gesture entirely untouched.
+      onStartShouldSetResponderCapture={() => {
+        noteActivity()
+        return false
+      }}
+    >
       <StatusBar style="dark" />
       {screen === 'loading' && <ActivityIndicator style={styles.loader} />}
       {screen === 'auth' && (

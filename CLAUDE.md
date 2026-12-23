@@ -27,6 +27,7 @@ backend is required.
   TypeScript operating on an `OcrPage`, which is what lets the whole parse run
   under `node --test` with no device.
 - `src/screens` contains native React Native screens.
+- `src/lib/screenWake.ts` holds the screen awake while the app is in use.
 - Recipe format remains one `recipe.md` per Drive subfolder, with photos and
   videos as ordinary files beside it in the same folder.
 
@@ -92,6 +93,26 @@ same second would otherwise point one name at two files.
 - Images are re-encoded to JPEG at 2048px before upload: iOS hands back HEIC,
   which Android cannot display, and a raw phone photo is several megabytes on a
   folder the family syncs to several devices. Videos are passed through.
+
+## Keeping the screen on
+
+A recipe is read between steps, not scrolled continuously, so the phone's own
+idle timer expires somewhere in the middle of creaming the butter — with floury
+hands, on a counter.
+
+- The screen is held awake for ten minutes past the last touch, not
+  indefinitely: a cook who walks away from a finished dish should not come back
+  to a phone that has been burning all evening.
+- Activity is read from the capture phase of the root view, the one place every
+  touch in the app passes through. Declining the responder there leaves the
+  gesture itself untouched.
+- Touches only move a timestamp; the countdown re-arms itself from it when it
+  fires. A scroll reports a touch continuously, and restarting a timer on each
+  one buys nothing.
+- Returning to the app counts as activity, so unlocking the phone mid-recipe
+  gives the full window back without a tap. iOS restores its own idle timer
+  whenever the app leaves the foreground, so the lock is never a phone left
+  awake in a pocket.
 
 ## Searching
 
