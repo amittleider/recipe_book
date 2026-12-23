@@ -10,6 +10,10 @@ export const colors = {
   // signal red, and the warmth belongs next to the cookbook palette.
   danger: '#B85539',
   dangerText: '#FFFFFF',
+  // Ink blue: the one colour in the palette whose job is to say "tap me". The
+  // warm hues are all spoken for — terra cotta means destructive — and a link
+  // that borrowed one would read as a warning rather than an address.
+  link: '#3C5A73',
 }
 
 export const fonts = {

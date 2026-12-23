@@ -1,18 +1,47 @@
 import { Fragment, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { Linking, StyleSheet, Text, View } from 'react-native'
 import { InlineMedia } from './InlineMedia'
 import { parseMediaRef } from '../lib/media'
 import { colors, fonts } from '../theme'
 
-/** Bold and italic runs inside a single line, shared with the recipe view. */
+/**
+ * Opening a link is the cook's choice, and a refusal — no browser for the
+ * scheme, a page the system declines to hand on — costs them nothing but the
+ * tap. The recipe stays on screen either way, so it is not worth an alert.
+ */
+function openLink(url: string) {
+  void Linking.openURL(url).catch(() => undefined)
+}
+
+/**
+ * Bold, italic and link runs inside a single line, shared with the recipe view.
+ *
+ * A link is matched as a bare address rather than as `[text](url)`, because the
+ * one place a recipe reliably holds a URL is the `Source :` line an import
+ * writes, and that is written plain. The match deliberately stops *before* the
+ * punctuation that ends a sentence: a cook writes `… sur https://…/tarte.` as
+ * readily as not, and the full stop belongs to the sentence, not the address.
+ */
 export function inlineText(value: string): ReactNode[] {
-  const parts = value.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+  const parts = value.split(/(\*\*[^*]+\*\*|\*[^*]+\*|https?:\/\/\S*[^\s.,;:!?)\]])/g)
   return parts.filter(Boolean).map((part, index) => {
     if (part.startsWith('**') && part.endsWith('**')) {
       return <Text key={index} style={styles.bold}>{part.slice(2, -2)}</Text>
     }
     if (part.startsWith('*') && part.endsWith('*')) {
       return <Text key={index} style={styles.em}>{part.slice(1, -1)}</Text>
+    }
+    if (/^https?:\/\//.test(part)) {
+      return (
+        <Text
+          key={index}
+          accessibilityRole="link"
+          style={styles.link}
+          onPress={() => openLink(part)}
+        >
+          {part}
+        </Text>
+      )
     }
     return <Fragment key={index}>{part}</Fragment>
   })
@@ -57,6 +86,7 @@ const styles = StyleSheet.create({
   heading2: { color: colors.text, fontFamily: fonts.serif, fontSize: 22, lineHeight: 28, marginTop: 18, marginBottom: 4 },
   heading3: { color: colors.text, fontFamily: fonts.serif, fontSize: 18, lineHeight: 24, marginTop: 14, marginBottom: 2 },
   bold: { fontWeight: '700' },
+  link: { color: colors.link, textDecorationLine: 'underline' },
   em: { fontStyle: 'italic', color: colors.muted },
   listRow: { flexDirection: 'row', alignItems: 'flex-start', paddingLeft: 6, marginVertical: 3 },
   marker: { width: 28, color: colors.text, fontSize: 16, lineHeight: 24 },
