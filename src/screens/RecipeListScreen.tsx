@@ -8,7 +8,7 @@ import { MediaThumb } from '../components/MediaThumb'
 import { SwipeableRow } from '../components/SwipeableRow'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { hasTag, removeTag, tagKey } from '../lib/tags'
-import { searchKey } from '../lib/text'
+import { buildSearchIndex, searchRecipes } from '../search/recipeSearch'
 import { colors, fonts } from '../theme'
 import type { RecipeSummary } from '../types'
 
@@ -29,6 +29,8 @@ type Props = {
 
 type RowProps = {
   recipe: RecipeSummary
+  /** The ingredient that matched, when the search found one rather than the title. */
+  ingredient: string
   open: boolean
   deleting: boolean
   onOpen: (recipe: RecipeSummary) => void
@@ -40,7 +42,15 @@ type RowProps = {
  * Memoised so opening one row's action does not re-render the whole cookbook,
  * and so each row's gesture callbacks stay stable between renders.
  */
-const RecipeRow = memo(function RecipeRow({ recipe, open, deleting, onOpen, onOpenChange, onDelete }: RowProps) {
+const RecipeRow = memo(function RecipeRow({
+  recipe,
+  ingredient,
+  open,
+  deleting,
+  onOpen,
+  onOpenChange,
+  onDelete,
+}: RowProps) {
   const handleOpenChange = useCallback(
     (next: boolean) => onOpenChange(recipe.folderId, next),
     [onOpenChange, recipe.folderId],
@@ -76,10 +86,24 @@ const RecipeRow = memo(function RecipeRow({ recipe, open, deleting, onOpen, onOp
         <View style={styles.cardText}>
           <Text style={styles.recipeName}>{recipe.title}</Text>
           {!!recipe.time && <Text style={styles.meta}>⏱ {recipe.time}</Text>}
-          {!!recipe.tags?.length && (
-            <Text style={styles.tags} numberOfLines={1}>
-              {recipe.tags.join(' · ')}
+          {/*
+            A recipe found by one of its ingredients says which one, in place of
+            its tags: searching across two languages means the word that matched
+            may be one the cook neither typed nor can see on the row, and « Tian
+            provençal » appearing under "zucchini" reads as a bug until the row
+            shows the courgettes. Tags are not why this row is here, so they give
+            up their line rather than making every row taller.
+          */}
+          {ingredient ? (
+            <Text style={styles.matched} numberOfLines={1}>
+              {ingredient}
             </Text>
+          ) : (
+            !!recipe.tags?.length && (
+              <Text style={styles.tags} numberOfLines={1}>
+                {recipe.tags.join(' · ')}
+              </Text>
+            )
           )}
         </View>
       </Pressable>
@@ -192,21 +216,25 @@ export function RecipeListScreen({
     [allTags, selectedTags],
   )
 
+  // Folding every title, tag and ingredient in the cookbook is cheap, but not
+  // cheap enough to do between two letters — so it is done once per change to
+  // the recipes themselves, and every keystroke only reads it.
+  const index = useMemo(() => buildSearchIndex(recipes), [recipes])
+
   const filtered = useMemo(() => {
-    // Matched on the folded key rather than the title as written: the field
-    // offers the cook no accents and no corrections, so « Poêlée » has to be
-    // reachable by typing "poelee".
-    const normalized = searchKey(query)
+    // Matched on the folded key rather than the text as written, in both
+    // languages: the field offers the cook no accents and no corrections, so
+    // « Poêlée » has to be reachable by typing "poelee" and « Poulet » by
+    // typing "chicken".
+    const hits = searchRecipes(index, query)
     const wanted = active.map(tagKey)
-    if (!normalized && !wanted.length) return recipes
-    return recipes.filter((recipe) => {
-      if (normalized && !searchKey(recipe.title).includes(normalized)) return false
-      if (!wanted.length) return true
+    if (!wanted.length) return hits
+    return hits.filter((hit) => {
       // Every selected tag has to be present: each one narrows the shelf further.
-      const owned = new Set((recipe.tags ?? []).map(tagKey))
+      const owned = new Set((hit.recipe.tags ?? []).map(tagKey))
       return wanted.every((key) => owned.has(key))
     })
-  }, [active, query, recipes])
+  }, [active, index, query])
 
   return (
     <Screen>
@@ -269,7 +297,7 @@ export function RecipeListScreen({
         <ErrorBanner message={deleteError || error} />
         <FlatList
           data={filtered}
-          keyExtractor={(recipe) => recipe.folderId}
+          keyExtractor={(hit) => hit.recipe.folderId}
           contentContainerStyle={styles.list}
           // Without this a list captures the first tap to put the keyboard
           // away and never passes it on, so searching and then touching a
@@ -289,9 +317,10 @@ export function RecipeListScreen({
           }
           renderItem={({ item }) => (
             <RecipeRow
-              recipe={item}
-              open={openFolderId === item.folderId}
-              deleting={deletingFolderId === item.folderId}
+              recipe={item.recipe}
+              ingredient={item.ingredient}
+              open={openFolderId === item.recipe.folderId}
+              deleting={deletingFolderId === item.recipe.folderId}
               onOpen={onOpen}
               onOpenChange={handleOpenChange}
               onDelete={confirmDelete}
@@ -324,6 +353,7 @@ const styles = StyleSheet.create({
   recipeName: { fontFamily: fonts.serif, fontSize: 21, color: colors.text, marginBottom: 5 },
   meta: { color: colors.muted, fontSize: 14 },
   tags: { color: colors.muted, fontSize: 13, marginTop: 4 },
+  matched: { color: colors.muted, fontSize: 13, marginTop: 4, fontStyle: 'italic' },
   // The header's side slots are a fixed 96pt, which the button's usual 16pt of
   // horizontal padding does not leave enough of for a label plus a count.
   filterButton: { paddingHorizontal: 10 },

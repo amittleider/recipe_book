@@ -45,4 +45,10 @@ export type RecipeSummary = {
    * before media existed, which the next sync fills in — see `tags` above.
    */
   media?: RecipeMedia[]
+  /**
+   * The ingredient lines, as written, so the list screen can search by them
+   * without reading a single body off the disk. Undefined in a manifest written
+   * before ingredient search existed, and filled in the same way `tags` is.
+   */
+  ingredients?: string[]
 }

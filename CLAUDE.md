@@ -13,6 +13,9 @@ backend is required.
 - `src/api/drive.ts` owns all Google Drive operations.
 - `src/data/recipeStore.ts` is the cache-first read model every screen renders
   from. Screens never call Drive directly.
+- `src/search` is the search: `lexicon.ts` is the bilingual food vocabulary and
+  `recipeSearch.ts` the matcher. Both are pure TypeScript over the manifest, so
+  the whole search runs under `node --test` with no device.
 - `src/data/mediaStore.ts` owns media *bytes* and transfers; `recipeStore` owns
   the media *list*, which lives in the manifest. The dependency runs one way,
   media store to recipe store.
@@ -89,6 +92,67 @@ same second would otherwise point one name at two files.
 - Images are re-encoded to JPEG at 2048px before upload: iOS hands back HEIC,
   which Android cannot display, and a raw phone photo is several megabytes on a
   folder the family syncs to several devices. Videos are passed through.
+
+## Searching
+
+A cook with chicken in the fridge wants every chicken recipe, and this folder is
+shared by a French family and an American one — so « Poulet basquaise » has to
+answer to "chicken" and "Chicken pot pie" to « poulet ». Titles, tags and
+ingredients are all searched, in both languages at once.
+
+- Translation is a lexicon, not a model and not an API. The app renders from
+  cache and works offline, a cookbook's vocabulary is small and closed, and a
+  wrong entry costs a recipe the cook scrolls past rather than a bad recipe in a
+  shared folder. A concept is a bag of equivalent words with **no language
+  attached to any of them**: a third language lengthens the bags and changes
+  nothing else.
+- Ingredients ride in the manifest, parsed on sync like tags. The list screen is
+  answered from the manifest alone, and reading three hundred bodies off the disk
+  between two keystrokes is not something a search field can do. An entry cached
+  before the field existed is backfilled from the body already on disk, so nothing
+  is re-downloaded.
+- `parseIngredients` takes a section headed « Ingrédients » entirely, and
+  elsewhere reads a *bullet* as an ingredient and a numbered line as a step. That
+  typographic rule — the same one the photographed-page parser leans on — is what
+  catches a recipe whose list is split into « Pour la pâte » and « Pour la
+  garniture » and never says "ingrédients" anywhere.
+- Words are compared by a fold that is deliberately not a stemmer: its only job
+  is that a word and its plural land on one key in either language. Correctness
+  there is *symmetry*, not grammar. The length guards matter — stripping a
+  trailing "e" from a four-letter word makes « aile » and « ail » the same word,
+  and garlic starts turning up chicken wings.
+- A typed word matches as a **prefix**, because it is probably half-finished; a
+  word the *lexicon* supplied matches **whole words only**, because it was never
+  typed. That asymmetry is the whole of the matching rules. It is why "garlic"
+  cannot reach « ailes » and "apple" can never reach a potato, while typing
+  « ail » or « pomme » still reaches both — the cook may be on their way there.
+- Phrases whose head word names a different food (« pomme de terre »,
+  « chou-fleur », « levure chimique », "bell pepper") are welded into one word
+  before anything is matched, which takes the head word out of circulation. Only
+  those: « crème fraîche » really is a cream, and folding it would cost recall for
+  nothing. Every folded phrase must still be named by some concept, or the fold
+  has made a food unsearchable rather than unambiguous — there is a test for it.
+- A half-typed word is translated only when every term it could still become
+  means one thing. "Poul" can only be « poulet » or "poultry", so the English
+  recipes appear before the last letter; "poi" could be six different foods, and
+  is answered with silence rather than with all of them.
+- Results come back in three tiers — title, tag, ingredient — because an
+  ingredient search routinely returns twenty recipes and the one *named* after
+  the query is the better answer. Within a tier the cookbook's own alphabetical
+  order is kept, so nothing reshuffles under the finger.
+- A row found by an ingredient shows which one, in place of its tags. Searching
+  across languages means a recipe can match on a word that appears nowhere the
+  cook can see, and « Tian provençal » turning up under "zucchini" reads as a bug
+  until the row shows the courgettes.
+- False friends are handled by belonging to both concepts rather than by being
+  left out: « prune » is a plum in French and a dried one in English, « raisin » a
+  grape and a dried one. Either way the recipe the cook meant is in the results.
+  A test pins the complete list of names shared by two concepts, so an accidental
+  collision cannot be added quietly.
+- Deliberately absent: tea. « Thé » folds to "the", which is in every English
+  recipe ever written, so that one pair would make a query match the whole
+  cookbook. Deliberately out of scope: the method text. Indexing it would make
+  "chicken" match a recipe that merely says to serve the thing with some.
 
 ## Importing a recipe
 

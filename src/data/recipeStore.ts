@@ -13,7 +13,15 @@ import {
   updateFile,
   type DriveFileMeta,
 } from '../api/drive'
-import { parseMedia, parseTags, parseTime, parseTitle, slugToTitle, titleToSlug } from '../lib/markdown'
+import {
+  parseIngredients,
+  parseMedia,
+  parseTags,
+  parseTime,
+  parseTitle,
+  slugToTitle,
+  titleToSlug,
+} from '../lib/markdown'
 import { isMediaMime } from '../lib/media'
 import { collectTags } from '../lib/tags'
 import {
@@ -167,24 +175,34 @@ export function getRecipe(folderId: string): CachedRecipe | null {
   return state.recipes.find((recipe) => recipe.folderId === folderId) ?? null
 }
 
+/** What a manifest entry may be missing because it predates the field. */
+type Backfilled = { tags: string[]; ingredients: string[] }
+
 /**
- * Tags for an entry whose body is known to be current.
+ * Tags and ingredients for an entry whose body is known to be current.
  *
  * Both revalidation paths skip reading the body when the validator still
  * matches, which is what makes a quiet sync cheap — but it also means an entry
- * cached before tags existed would never gain any. The body is already on this
- * device, so filling them in costs a local read and no network at all. Bumping
- * the manifest version instead would throw the whole cache away and re-download
- * every recipe to learn what disk could have said for free.
+ * cached before tags or ingredient search existed would never gain either. The
+ * body is already on this device, so filling them in costs a local read and no
+ * network at all. Bumping the manifest version instead would throw the whole
+ * cache away and re-download every recipe to learn what disk could have said
+ * for free.
  *
  * It reads straight from disk rather than through `getBody`, because this runs
  * once over the whole cookbook and has no business evicting the bodies the cook
  * is actually reading from the in-memory cache.
  */
-function backfilledTags(prior: CachedRecipe, rootId: string, fileId: string): string[] {
-  if (prior.tags !== undefined) return prior.tags
+function backfilled(prior: CachedRecipe, rootId: string, fileId: string): Backfilled {
+  if (prior.tags !== undefined && prior.ingredients !== undefined) {
+    return { tags: prior.tags, ingredients: prior.ingredients }
+  }
   const markdown = readBody(rootId, fileId)
-  return markdown === null ? [] : parseTags(markdown)
+  if (markdown === null) return { tags: prior.tags ?? [], ingredients: prior.ingredients ?? [] }
+  return {
+    tags: prior.tags ?? parseTags(markdown),
+    ingredients: prior.ingredients ?? parseIngredients(markdown),
+  }
 }
 
 /**
@@ -193,7 +211,7 @@ function backfilledTags(prior: CachedRecipe, rootId: string, fileId: string): st
  * Once an entry has a media list, that list *is* the order — Drive's listing is
  * unordered, so the sequence can only come from the markdown. A cache written
  * before media existed has none, and reads it off the body already on disk, for
- * exactly the reason `backfilledTags` does.
+ * exactly the reason `backfilled` does.
  */
 function mediaOrder(prior: CachedRecipe | undefined, rootId: string, fileId: string): string[] {
   if (prior?.media) return prior.media.map((entry) => entry.name)
@@ -354,6 +372,7 @@ async function runSync(rootId: string) {
         title: slugToTitle(folder.name),
         time: '',
         tags: [],
+        ingredients: [],
         media: resolveMedia(files, [], prior?.media),
         validator: '',
       })
@@ -375,7 +394,7 @@ async function runSync(rootId: string) {
       resolved.set(folder.id, {
         ...prior,
         slug: folder.name,
-        tags: backfilledTags(prior, rootId, meta.id),
+        ...backfilled(prior, rootId, meta.id),
         media: resolveMedia(files, mediaOrder(prior, rootId, meta.id), prior.media),
       })
       continue
@@ -397,6 +416,7 @@ async function runSync(rootId: string) {
         title: parseTitle(markdown, item.slug),
         time: parseTime(markdown),
         tags: parseTags(markdown),
+        ingredients: parseIngredients(markdown),
         media: resolveMedia(item.files, parseMedia(markdown), previous.get(item.folderId)?.media),
         validator: item.validator,
       } satisfies CachedRecipe
@@ -411,6 +431,7 @@ async function runSync(rootId: string) {
         title: prior?.title ?? slugToTitle(item.slug),
         time: prior?.time ?? '',
         tags: prior?.tags,
+        ingredients: prior?.ingredients,
         media: resolveMedia(item.files, prior?.media?.map((entry) => entry.name) ?? [], prior?.media),
         validator: '',
       } satisfies CachedRecipe
@@ -539,8 +560,12 @@ export async function revalidateRecipe(folderId: string): Promise<void> {
     // Nothing to download, but the folder listing may still have brought news:
     // a photo added elsewhere, or tags for an entry cached before they existed.
     const media = resolveMedia(files, mediaOrder(current, rootId, meta.id), current.media)
-    if (current.tags === undefined || changedMedia(current.media, media)) {
-      upsert({ ...current, tags: backfilledTags(current, rootId, meta.id), media })
+    if (
+      current.tags === undefined ||
+      current.ingredients === undefined ||
+      changedMedia(current.media, media)
+    ) {
+      upsert({ ...current, ...backfilled(current, rootId, meta.id), media })
     }
     return
   }
@@ -556,6 +581,7 @@ export async function revalidateRecipe(folderId: string): Promise<void> {
     title: parseTitle(markdown, current?.slug ?? folderId),
     time: parseTime(markdown),
     tags: parseTags(markdown),
+    ingredients: parseIngredients(markdown),
     media: resolveMedia(files, parseMedia(markdown), current?.media),
     validator,
   })
@@ -594,19 +620,28 @@ export async function saveRecipe(existing: RecipeSummary | null, text: string): 
   const title = parseTitle(text, existing?.slug ?? 'recette')
   const time = parseTime(text)
   const tags = parseTags(text)
+  const ingredients = parseIngredients(text)
   const media = mediaForSave(existing, text)
 
   if (!existing) {
     const slug = titleToSlug(title) || 'recette'
     const created = await createDriveRecipe(rootId, slug, text)
-    return commitSave({ folderId: created.folderId, slug, title, time, tags, media }, created.file, text)
+    return commitSave(
+      { folderId: created.folderId, slug, title, time, tags, ingredients, media },
+      created.file,
+      text,
+    )
   }
 
   const fileId = existing.fileId ?? (await findRecipeFile(existing.folderId))?.id ?? null
   const saved = fileId
     ? await updateFile(fileId, text)
     : await createRecipeFile(existing.folderId, text)
-  return commitSave({ folderId: existing.folderId, slug: existing.slug, title, time, tags, media }, saved, text)
+  return commitSave(
+    { folderId: existing.folderId, slug: existing.slug, title, time, tags, ingredients, media },
+    saved,
+    text,
+  )
 }
 
 /**
@@ -672,7 +707,15 @@ export async function deleteRecipe(folderId: string): Promise<void> {
 }
 
 function commitSave(
-  base: { folderId: string; slug: string; title: string; time: string; tags: string[]; media: RecipeMedia[] },
+  base: {
+    folderId: string
+    slug: string
+    title: string
+    time: string
+    tags: string[]
+    ingredients: string[]
+    media: RecipeMedia[]
+  },
   meta: DriveFileMeta,
   markdown: string,
 ) {
