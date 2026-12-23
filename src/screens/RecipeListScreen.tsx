@@ -14,9 +14,11 @@ import type { RecipeSummary } from '../types'
 
 type Props = {
   user: AuthUser | null
-  /** Lifted to the router: a filter is a view the cook comes back to, unlike a search. */
+  /** Both lifted to the router: they outlive this screen, which unmounts on every open recipe. */
   selectedTags: string[]
   onSelectedTags: (tags: string[]) => void
+  query: string
+  onQuery: (query: string) => void
   onOpen: (recipe: RecipeSummary) => void
   onNew: () => void
   onImport: () => void
@@ -89,6 +91,8 @@ export function RecipeListScreen({
   user,
   selectedTags,
   onSelectedTags,
+  query,
+  onQuery,
   onOpen,
   onNew,
   onImport,
@@ -99,7 +103,6 @@ export function RecipeListScreen({
   const { recipes, syncing, error } = useRecipeStore()
   const allTags = useAllTags()
   const [refreshing, setRefreshing] = useState(false)
-  const [query, setQuery] = useState('')
   // Coming back from a recipe reopens the panel, so an active filter is never
   // invisible; opening it by hand is otherwise the cook's choice.
   const [filtersOpen, setFiltersOpen] = useState(() => selectedTags.length > 0)
@@ -180,6 +183,8 @@ export function RecipeListScreen({
 
   const clearTags = useCallback(() => onSelectedTags([]), [onSelectedTags])
 
+  const clearQuery = useCallback(() => onQuery(''), [onQuery])
+
   // Untagging the last recipe carrying a tag takes its chip away, which would
   // otherwise strand a selection with nothing left to unselect it with.
   const active = useMemo(
@@ -227,18 +232,37 @@ export function RecipeListScreen({
           cook is reading. Accents are folded in `filtered`, so nothing is lost
           by the keyboard no longer suggesting them.
         */}
-        <TextInput
-          style={styles.search}
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Rechercher…"
-          placeholderTextColor={colors.muted}
-          returnKeyType="search"
-          autoCorrect={false}
-          autoCapitalize="none"
-          spellCheck={false}
-          clearButtonMode="while-editing"
-        />
+        <View style={styles.searchRow}>
+          <TextInput
+            style={styles.search}
+            value={query}
+            onChangeText={onQuery}
+            placeholder="Rechercher…"
+            placeholderTextColor={colors.muted}
+            returnKeyType="search"
+            autoCorrect={false}
+            autoCapitalize="none"
+            spellCheck={false}
+          />
+          {/*
+            Our own cross rather than `clearButtonMode`: iOS only shows that one
+            while the field has focus, and a search that survives an opened
+            recipe comes back to a field nobody is typing in. This is the only
+            thing that empties the search, so it has to be visible whenever
+            there is a search to empty.
+          */}
+          {!!query && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Effacer la recherche"
+              hitSlop={10}
+              onPress={clearQuery}
+              style={({ pressed }) => [styles.clearSearch, pressed ? styles.pressedGlyph : undefined]}
+            >
+              <Text style={styles.clearSearchGlyph}>✕</Text>
+            </Pressable>
+          )}
+        </View>
         {filtersOpen && (
           <TagFilterPanel tags={allTags} selected={active} onToggle={toggleTag} onClear={clearTags} />
         )}
@@ -288,7 +312,11 @@ export function RecipeListScreen({
 
 const styles = StyleSheet.create({
   content: { flex: 1, padding: 20 },
-  search: { minHeight: 46, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 14, fontSize: 16, marginBottom: 16, color: colors.text },
+  searchRow: { justifyContent: 'center', marginBottom: 16 },
+  // Room on the right for the cross, so a long query never slides under it.
+  search: { minHeight: 46, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingLeft: 14, paddingRight: 44, fontSize: 16, color: colors.text },
+  clearSearch: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 44, alignItems: 'center', justifyContent: 'center' },
+  clearSearchGlyph: { color: colors.muted, fontSize: 16 },
   list: { gap: 12, paddingBottom: 30, flexGrow: 1 },
   card: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 18, flexDirection: 'row', alignItems: 'center', gap: 14 },
   cardText: { flex: 1 },
@@ -300,6 +328,7 @@ const styles = StyleSheet.create({
   // horizontal padding does not leave enough of for a label plus a count.
   filterButton: { paddingHorizontal: 10 },
   pressed: { backgroundColor: colors.surfacePressed },
+  pressedGlyph: { opacity: 0.5 },
   empty: { color: colors.muted, textAlign: 'center', paddingVertical: 48 },
   footer: { alignItems: 'center', paddingTop: 24 },
   account: { color: colors.muted, fontSize: 12 },

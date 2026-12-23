@@ -36,10 +36,13 @@ export default function App() {
   // screen opens the camera straight away instead of making them find the
   // button again.
   const [scanOnOpen, setScanOnOpen] = useState(false)
-  // The list screen unmounts whenever a recipe is opened, and a filter is a view
-  // the cook expects to still be there on the way back. The search box is not:
-  // it lives in the screen and is meant to be transient.
+  // The list screen unmounts whenever a recipe is opened, and both the filter
+  // and the search are views the cook comes back to: reading a shelf of results
+  // means opening several of them in turn, and retyping « Thanksgiving » after
+  // each one is work the cookbook should not ask for. Both are therefore
+  // cleared by hand and never by navigating.
   const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const [query, setQuery] = useState('')
 
   const handleSessionExpired = useCallback(() => {
     setUser(null)
@@ -48,8 +51,9 @@ export default function App() {
 
   /** Loading the cache is synchronous, so a warm launch lands straight on the list. */
   const openFolder = useCallback((folder: DriveFolder) => {
-    // Tags belong to a folder's recipes, so a different cookbook starts unfiltered.
+    // Both narrow one folder's recipes, so a different cookbook starts unfiltered.
     setSelectedTags([])
+    setQuery('')
     setScreen(hydrate(folder.id) ? 'list' : 'sync')
   }, [])
 
@@ -104,6 +108,7 @@ export default function App() {
     setUser(null)
     setRootFolderState(null)
     setSelectedTags([])
+    setQuery('')
     setScreen('auth')
   }
 
@@ -136,6 +141,8 @@ export default function App() {
           user={user}
           selectedTags={selectedTags}
           onSelectedTags={setSelectedTags}
+          query={query}
+          onQuery={setQuery}
           onOpen={(recipe) => {
             setCurrentFolderId(recipe.folderId)
             setScreen('detail')
