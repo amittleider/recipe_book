@@ -7,17 +7,22 @@
  * inside a tag would silently truncate the rest of the line the next time the
  * recipe is parsed. Both characters are therefore not escaped but removed.
  *
- * This module deliberately imports nothing, so the parser, the document model
- * and the screens can all depend on it without a cycle.
+ * This module imports only `text.ts`, which is itself a leaf, so the parser,
+ * the document model and the screens can all depend on it without a cycle.
  */
+
+import { searchKey } from './text'
 
 /**
  * The key two tags are compared by. "Dessert", "dessert" and "DESSERT" are one
  * tag; so are "Épicé" and "epice". The cook's own spelling is what gets shown,
  * but never what gets compared.
+ *
+ * This is the same fold the recipe search matches titles by, so a word typed
+ * into either field means the same thing in both.
  */
 export function tagKey(tag: string): string {
-  return tag.trim().toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')
+  return searchKey(tag)
 }
 
 /** A tag as it may be written to Drive: one line, no separators, no markdown. */

@@ -62,6 +62,9 @@ export function FolderScreen({ onPicked, onSignOut }: { onPicked: (folder: Drive
             data={folders}
             keyExtractor={(folder) => folder.id}
             contentContainerStyle={styles.list}
+            // Otherwise the first tap after typing is spent putting the
+            // keyboard away and never reaches the folder underneath it.
+            keyboardShouldPersistTaps="handled"
             ListEmptyComponent={<Text style={styles.empty}>Aucun dossier trouvé.</Text>}
             renderItem={({ item }) => (
               <Pressable style={({ pressed }) => [styles.folder, pressed ? styles.pressed : undefined]} onPress={() => onPicked(item)}>

@@ -8,6 +8,7 @@ import { MediaThumb } from '../components/MediaThumb'
 import { SwipeableRow } from '../components/SwipeableRow'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { hasTag, removeTag, tagKey } from '../lib/tags'
+import { searchKey } from '../lib/text'
 import { colors, fonts } from '../theme'
 import type { RecipeSummary } from '../types'
 
@@ -187,11 +188,14 @@ export function RecipeListScreen({
   )
 
   const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('fr')
+    // Matched on the folded key rather than the title as written: the field
+    // offers the cook no accents and no corrections, so « Poêlée » has to be
+    // reachable by typing "poelee".
+    const normalized = searchKey(query)
     const wanted = active.map(tagKey)
     if (!normalized && !wanted.length) return recipes
     return recipes.filter((recipe) => {
-      if (normalized && !recipe.title.toLocaleLowerCase('fr').includes(normalized)) return false
+      if (normalized && !searchKey(recipe.title).includes(normalized)) return false
       if (!wanted.length) return true
       // Every selected tag has to be present: each one narrows the shelf further.
       const owned = new Set((recipe.tags ?? []).map(tagKey))
@@ -215,6 +219,14 @@ export function RecipeListScreen({
         right={<Button onPress={chooseHowToAdd}>+ Nouvelle</Button>}
       />
       <View style={styles.content}>
+        {/*
+          Correction is off on purpose: this field holds a key the titles are
+          looked up by, not prose. iOS commits a pending correction when the
+          field gives up focus — on the keyboard's own search key as much as on
+          a tap — which would rewrite the query out from under the results the
+          cook is reading. Accents are folded in `filtered`, so nothing is lost
+          by the keyboard no longer suggesting them.
+        */}
         <TextInput
           style={styles.search}
           value={query}
@@ -222,6 +234,10 @@ export function RecipeListScreen({
           placeholder="Rechercher…"
           placeholderTextColor={colors.muted}
           returnKeyType="search"
+          autoCorrect={false}
+          autoCapitalize="none"
+          spellCheck={false}
+          clearButtonMode="while-editing"
         />
         {filtersOpen && (
           <TagFilterPanel tags={allTags} selected={active} onToggle={toggleTag} onClear={clearTags} />
@@ -231,6 +247,11 @@ export function RecipeListScreen({
           data={filtered}
           keyExtractor={(recipe) => recipe.folderId}
           contentContainerStyle={styles.list}
+          // Without this a list captures the first tap to put the keyboard
+          // away and never passes it on, so searching and then touching a
+          // result took two taps. A row that handles the tap now gets it on
+          // the first one; a tap on empty space still dismisses.
+          keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
           onScrollBeginDrag={closeOpenRow}
           ListEmptyComponent={
