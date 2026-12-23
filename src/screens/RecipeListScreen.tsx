@@ -299,7 +299,7 @@ const styles = StyleSheet.create({
   // The header's side slots are a fixed 96pt, which the button's usual 16pt of
   // horizontal padding does not leave enough of for a label plus a count.
   filterButton: { paddingHorizontal: 10 },
-  pressed: { opacity: 0.7 },
+  pressed: { backgroundColor: colors.surfacePressed },
   empty: { color: colors.muted, textAlign: 'center', paddingVertical: 48 },
   footer: { alignItems: 'center', paddingTop: 24 },
   account: { color: colors.muted, fontSize: 12 },

@@ -1,6 +1,10 @@
 export const colors = {
   background: '#FAFAF7',
   surface: '#FFFFFF',
+  // An opaque press tint rather than a translucent surface: a list row sits on
+  // top of its own swipe action, so dimming it with opacity shows the trash
+  // through on a plain tap.
+  surfacePressed: '#F2F2EE',
   text: '#1A1A18',
   muted: '#777770',
   border: '#E5E5E0',
