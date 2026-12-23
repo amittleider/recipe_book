@@ -37,6 +37,15 @@
     - Submits the latest completed EAS iOS build without rebuilding it.
     - Useful if the build succeeded but automatic submission did not.
 
+- The EAS iOS image is pinned to `macos-tahoe-26.6-xcode-27.1` in `eas.json`.
+  Left on `auto`, EAS picks the image for the installed SDK, which on SDK 57 is
+  Xcode 26.6 and an iOS 26.5 SDK — App Store Connect rejects that from April
+  2027. Pinning the image is only half of it: iOS 27 requires the UIKit scene
+  life cycle, so `ios.enableSceneSupport` in `app.config.ts` goes with it, or
+  the app builds and then fails to launch on iOS 27. Both come out again on the
+  SDK 58 upgrade, which adopts the scene life cycle in the template and resolves
+  `auto` to Xcode 27 on its own.
+
 ## Occasional
 
 - `npm run pods`

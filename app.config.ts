@@ -32,6 +32,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     package: 'com.nosrecettes.app',
   },
   plugins: [
+    // iOS 27 requires the UIKit scene life cycle and the SDK 57 AppDelegate
+    // template predates it, so an app built against the iOS 27 SDK without this
+    // does not launch on iOS 27 at all. SDK 58 adopts the scene life cycle in
+    // the template itself, where this property can be dropped again.
+    ['expo-build-properties', { ios: { enableSceneSupport: true } }],
     'expo-secure-store',
     'expo-image',
     'expo-video',
