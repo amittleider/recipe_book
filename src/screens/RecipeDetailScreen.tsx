@@ -24,6 +24,9 @@ export function RecipeDetailScreen({ folderId, onBack, onEdit, onAuthError }: Pr
   // Only ever block on the network when there is nothing cached to show.
   const [loading, setLoading] = useState(markdown === null)
   const [viewing, setViewing] = useState<number | null>(null)
+  // View state, not a preference: a cook who checked one number against the
+  // original should get their usual system back on the next recipe.
+  const [asWritten, setAsWritten] = useState(false)
   useMediaVersion()
   const media = getMedia(folderId)
 
@@ -87,7 +90,13 @@ export function RecipeDetailScreen({ folderId, onBack, onEdit, onAuthError }: Pr
           {markdown === null ? (
             <Text style={styles.missing}>Cette recette n’a pas encore de contenu.</Text>
           ) : (
-            <RecipeView markdown={markdown} folderId={folderId} onOpenMedia={setViewing} />
+            <RecipeView
+              markdown={markdown}
+              folderId={folderId}
+              onOpenMedia={setViewing}
+              asWritten={asWritten}
+              onShowAsWritten={setAsWritten}
+            />
           )}
         </ScrollView>
       )}

@@ -72,6 +72,46 @@ export function DeleteButton({ onPress, busy = false, label = 'Supprimer' }: { o
   )
 }
 
+/**
+ * A row of mutually exclusive choices, sized to sit among the meta pills on a
+ * recipe. Short lists only: every option is always on screen, which is the point
+ * — a cook with floury hands should not have to open a menu to read a number.
+ */
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: ReadonlyArray<{ value: T; label: string }>
+  value: T
+  onChange: (value: T) => void
+}) {
+  return (
+    <View style={styles.segmented}>
+      {options.map((option) => {
+        const selected = option.value === value
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.value)}
+            style={({ pressed }) => [
+              styles.segment,
+              selected ? styles.segmentSelected : undefined,
+              pressed ? styles.pressed : undefined,
+            ]}
+          >
+            <Text style={[styles.segmentText, selected ? styles.segmentSelectedText : undefined]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+}
+
 export function ErrorBanner({ message }: { message: string }) {
   if (!message) return null
   return <Text style={styles.error}>{message}</Text>
@@ -129,6 +169,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.danger,
   },
+  segmented: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    // Clips the selected segment's own corners to the pill's.
+    overflow: 'hidden',
+  },
+  segment: { paddingHorizontal: 12, paddingVertical: 6, minHeight: 32, justifyContent: 'center' },
+  segmentSelected: { backgroundColor: colors.text },
+  segmentText: { color: colors.muted, fontSize: 13, fontWeight: '600' },
+  segmentSelectedText: { color: colors.background },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.45 },
   error: {

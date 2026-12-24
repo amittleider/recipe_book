@@ -3,13 +3,15 @@ import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput
 import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { AuthError } from '../api/drive'
 import { deleteRecipe, sync, useAllTags, useRecipeStore } from '../data/recipeStore'
+import { setUnitSystem, useUnitSystem } from '../data/settingsStore'
 import type { AuthUser } from '../auth/googleAuth'
-import { Button, ErrorBanner, Header, Screen } from '../components/ui'
+import { Button, ErrorBanner, Header, Screen, Segmented } from '../components/ui'
 import { MediaThumb } from '../components/MediaThumb'
 import { SwipeableRow } from '../components/SwipeableRow'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { hasTag, removeTag, tagKey } from '../lib/tags'
 import { buildSearchIndex, searchRecipes, type SearchHit } from '../search/recipeSearch'
+import type { Preference } from '../units/convert'
 import { colors, fonts } from '../theme'
 import type { RecipeSummary } from '../types'
 
@@ -20,6 +22,17 @@ import type { RecipeSummary } from '../types'
  * hold — the count may be generous, never short.
  */
 const MIN_ROW_HEIGHT = 64
+
+/**
+ * The cook's measuring system. « Tel quel » is the opt-out: every recipe is then
+ * shown exactly as whoever wrote it wrote it, which is what the app did before
+ * any of this existed.
+ */
+const UNIT_OPTIONS: ReadonlyArray<{ value: Preference; label: string }> = [
+  { value: 'metric', label: 'Métrique' },
+  { value: 'imperial', label: 'Impérial' },
+  { value: 'original', label: 'Tel quel' },
+]
 
 /**
  * How many rows the first frame will render to reach a restored position. Deep
@@ -148,6 +161,7 @@ export function RecipeListScreen({
 }: Props) {
   const { recipes, syncing, error } = useRecipeStore()
   const allTags = useAllTags()
+  const units = useUnitSystem()
   const [refreshing, setRefreshing] = useState(false)
   // Coming back from a recipe reopens the panel, so an active filter is never
   // invisible; opening it by hand is otherwise the cook's choice.
@@ -401,6 +415,8 @@ export function RecipeListScreen({
           ListFooterComponent={
             <View style={styles.footer}>
               {syncing && !refreshing && <Text style={styles.syncing}>Mise à jour…</Text>}
+              <Text style={styles.settingLabel}>Unités</Text>
+              <Segmented value={units} onChange={setUnitSystem} options={UNIT_OPTIONS} />
               {!!user?.email && <Text style={styles.account}>{user.email}</Text>}
               <Button variant="link" onPress={onSignOut}>Se déconnecter</Button>
             </View>
@@ -432,7 +448,8 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.surfacePressed },
   pressedGlyph: { opacity: 0.5 },
   empty: { color: colors.muted, textAlign: 'center', paddingVertical: 48 },
-  footer: { alignItems: 'center', paddingTop: 24 },
+  footer: { alignItems: 'center', paddingTop: 24, gap: 8 },
+  settingLabel: { color: colors.muted, fontSize: 11, fontWeight: '600', letterSpacing: 0.5, textTransform: 'uppercase' },
   account: { color: colors.muted, fontSize: 12 },
-  syncing: { color: colors.muted, fontSize: 12, paddingBottom: 8 },
+  syncing: { color: colors.muted, fontSize: 12 },
 } as const)

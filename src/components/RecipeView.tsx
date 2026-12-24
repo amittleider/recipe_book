@@ -3,8 +3,11 @@ import { StyleSheet, Text, View } from 'react-native'
 import { RecipeGallery } from './RecipeGallery'
 import { inlineText, RecipeMarkdown } from './RecipeMarkdown'
 import { TagChip } from './TagChip'
+import { Segmented } from './ui'
 import { getMedia, useMediaVersion } from '../data/mediaStore'
+import { useUnitSystem } from '../data/settingsStore'
 import { getTags, isTagsKey, metaLabel, parse } from '../lib/recipeDocument'
+import { convertDocument } from '../units/convert'
 import { colors, fonts } from '../theme'
 
 /**
@@ -14,17 +17,38 @@ import { colors, fonts } from '../theme'
  * into a field is what shows up here. Free-text sections still go through the
  * markdown renderer, because that is the one place a recipe may hold structure
  * the document model deliberately leaves alone.
+ *
+ * This is also where measurements are put into the cook's own system. It happens
+ * on the parsed document rather than inside `inlineText` because one pass per
+ * recipe memoises and a per-line transform does not — `inlineText` runs for every
+ * line on every frame — and because converting the document reaches the free-text
+ * sections and the bullet items through the same code.
  */
 export function RecipeView({
   markdown,
   folderId,
   onOpenMedia,
+  asWritten = false,
+  onShowAsWritten,
 }: {
   markdown: string
   folderId: string
   onOpenMedia: (index: number) => void
+  /** Shows the recipe exactly as stored, whatever the cook's usual system. */
+  asWritten?: boolean
+  onShowAsWritten?: (asWritten: boolean) => void
 }) {
-  const document = useMemo(() => parse(markdown), [markdown])
+  const system = useUnitSystem()
+  // Both forms come out of one memo: `converted` is what is drawn, `parsed` is
+  // what « Tel quel » falls back to, and `changed` is what decides whether the
+  // control is offered at all. Toggling therefore costs no re-parse.
+  const { parsed, converted, changed } = useMemo(() => {
+    const parsed = parse(markdown)
+    if (system === 'original') return { parsed, converted: parsed, changed: false }
+    const result = convertDocument(parsed, system)
+    return { parsed, converted: result.document, changed: result.changed }
+  }, [markdown, system])
+  const document = asWritten ? parsed : converted
   // The gallery renders the store's list, not the document's: the store has
   // reconciled it against the folder, so it shows a photo added from a laptop
   // and skips a name whose file has gone.
@@ -34,12 +58,16 @@ export function RecipeView({
   // comma-separated string.
   const meta = document.meta.filter((field) => field.value.trim() && !isTagsKey(field.key))
   const tags = getTags(document)
+  // Offered only when there is something to undo. A French recipe read in metric
+  // converts nothing, and a control that toggles between two identical readings
+  // reads as a bug.
+  const offerAsWritten = changed && !!onShowAsWritten
 
   return (
     <View style={styles.page}>
       {!!document.title && <Text style={styles.title}>{document.title}</Text>}
 
-      {(meta.length > 0 || tags.length > 0) && (
+      {(meta.length > 0 || tags.length > 0 || offerAsWritten) && (
         <View style={styles.meta}>
           {meta.map((field) => (
             <View key={field.id} style={styles.pill}>
@@ -50,6 +78,16 @@ export function RecipeView({
           {tags.map((tag) => (
             <TagChip key={tag} label={tag} />
           ))}
+          {offerAsWritten && (
+            <Segmented
+              value={asWritten ? 'written' : 'converted'}
+              onChange={(choice) => onShowAsWritten?.(choice === 'written')}
+              options={[
+                { value: 'converted', label: system === 'imperial' ? 'Impérial' : 'Métrique' },
+                { value: 'written', label: 'Tel quel' },
+              ]}
+            />
+          )}
         </View>
       )}
 

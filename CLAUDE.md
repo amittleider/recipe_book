@@ -16,6 +16,11 @@ backend is required.
 - `src/search` is the search: `lexicon.ts` is the bilingual food vocabulary and
   `recipeSearch.ts` the matcher. Both are pure TypeScript over the manifest, so
   the whole search runs under `node --test` with no device.
+- `src/units` converts measurements on their way to the screen. `units.ts` and
+  `density.ts` are data, `scan.ts` finds amounts, `format.ts` rounds them and
+  `convert.ts` rewrites a document. Pure TypeScript, like `src/search`.
+- `src/storage/preferences.ts` persists the cook's own settings and
+  `src/data/settingsStore.ts` is the singleton screens read them from.
 - `src/data/mediaStore.ts` owns media *bytes* and transfers; `recipeStore` owns
   the media *list*, which lives in the manifest. The dependency runs one way,
   media store to recipe store.
@@ -174,6 +179,70 @@ ingredients are all searched, in both languages at once.
   recipe ever written, so that one pair would make a query match the whole
   cookbook. Deliberately out of scope: the method text. Indexing it would make
   "chicken" match a recipe that merely says to serve the thing with some.
+
+## Measuring
+
+The folder holds recipes in both systems — the French ones in grams, the
+American ones in cups — and the cook should not have to think about which a
+recipe came in.
+
+- Conversion happens **on the way to the screen, never into the file**. The
+  folder is shared between a family that cooks in grams and one that cooks in
+  cups, so rewriting `recipe.md` would convert the other family's cookbook out
+  from under them and bake a rounding error into a shared file permanently. A
+  wrong conversion therefore costs a glance, which is the same bargain the
+  importers strike by stopping at a filled-in editor. The editor itself always
+  shows the text as stored.
+- No recipe is classified. Every measurement carries its own unit and converts
+  independently, so a recipe that mixes both just converts both, and a unit
+  already in the cook's system is left exactly as written. That last point is
+  what `changed` reports and why the French spoons are filed as **metric** units:
+  a « cuillère à soupe » is defined as 15 ml where a tablespoon is 14.79, so
+  calling it imperial would "convert" a French recipe into what it already said.
+- The matcher is **one regex generated from the unit table**, longest spelling
+  first, rather than a set of hand-written ones — the thing maintained is
+  vocabulary. Spellings are written unaccented and the generator expands the
+  vowels, because folding the *text* with `searchKey` would renumber every
+  character after an accent and the spans would no longer point anywhere.
+- Refusing is half the job. A number with no unit is a count of eggs or a step
+  number; time is the same in both systems; a URL is masked before matching so a
+  path like `/350f-oven` is not an oven. Deliberately excluded, for the same
+  reason the lexicon has no tea: bare `t` and `T`, which differ only by case and
+  cost a factor of three on the salt; spelled-out « quart », which in French is a
+  quarter; and bare `c`, because « 2 c. de farine » is a spoonful of flour.
+- The hard part is the rounding, not the matching. `250 ml → 8.45 fl oz` is worse
+  than no conversion at all, because it is both unusable and confident. Metric
+  lands on the gram and millilitre steps a scale and a jug actually offer and
+  imperial on the fractions a measuring cup is marked with, and the grids are
+  chosen so the canonical values fall out on their own — a teaspoon comes back as
+  5 ml rather than 4.93, and the whole Fahrenheit baking ladder lands on its
+  conventional Celsius partner. `format.test.ts` is what pins those grids, so a
+  threshold nudged to rescue one line must keep the rest of the table passing.
+- Dry goods cross from volume to mass through a density table, because an
+  imperial recipe measures flour by the cup and a metric one weighs it, and
+  `2 cups flour → 480 ml` is a measurement nobody has ever taken. **Membership in
+  that table is itself the signal**: it holds only what a metric cook weighs, so
+  liquids and the things that come by the spoonful everywhere are absent and fall
+  through to an honest volume-to-volume conversion. No entry needs a flag.
+- The food is read from the **four words after the amount**, not from the line.
+  An ingredient names its food right after the quantity, and a longer window is
+  actively harmful: "add 1 cup of milk to the flour" would otherwise weigh the
+  milk as flour.
+- The density table keeps its own spellings instead of reusing `lexicon.ts`. The
+  lexicon's bags are equivalence classes built for recall, so « crème » and
+  « crème fraîche » are one concept there — right for finding a recipe, wrong for
+  a density.
+- `9x13 inch` is a pan and converts as a pair, but « 2 x 400 g » is two tins and
+  the 2 is a count, so a non-length pair gives up its first number rather than
+  converting it. A bare degree is resolved by how hot it is, since no oven bakes
+  at 180 °F and none at 350 °C.
+- Conversion runs over the parsed document inside the view's existing memo, not
+  inside `inlineText`: one pass per recipe memoises where a per-line transform
+  would run for every line on every frame, and it reaches the free-text sections
+  and the bullet items through the same code.
+- Deliberately out of scope: the search still matches the text as stored, so
+  "250 g" will not find a recipe written in cups. Scaling a recipe up or down is
+  a different feature.
 
 ## Importing a recipe
 
