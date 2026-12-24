@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { AuthScreen } from './src/screens/AuthScreen'
@@ -48,6 +48,10 @@ export default function App() {
   // cleared by hand and never by navigating.
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [query, setQuery] = useState('')
+  // Where the cook had scrolled to, for the same reason. A ref rather than
+  // state: this moves with the finger, and re-rendering the whole app on every
+  // scroll event to remember a number nothing renders would be absurd.
+  const listOffset = useRef(0)
 
   const handleSessionExpired = useCallback(() => {
     setUser(null)
@@ -56,9 +60,11 @@ export default function App() {
 
   /** Loading the cache is synchronous, so a warm launch lands straight on the list. */
   const openFolder = useCallback((folder: DriveFolder) => {
-    // Both narrow one folder's recipes, so a different cookbook starts unfiltered.
+    // All three describe one folder's recipes, so a different cookbook starts
+    // unfiltered and at the top.
     setSelectedTags([])
     setQuery('')
+    listOffset.current = 0
     setScreen(hydrate(folder.id) ? 'list' : 'sync')
   }, [])
 
@@ -114,6 +120,7 @@ export default function App() {
     setRootFolderState(null)
     setSelectedTags([])
     setQuery('')
+    listOffset.current = 0
     setScreen('auth')
   }
 
@@ -158,6 +165,10 @@ export default function App() {
           onSelectedTags={setSelectedTags}
           query={query}
           onQuery={setQuery}
+          initialScrollOffset={listOffset.current}
+          onScrollOffset={(offset) => {
+            listOffset.current = offset
+          }}
           onOpen={(recipe) => {
             setCurrentFolderId(recipe.folderId)
             setScreen('detail')

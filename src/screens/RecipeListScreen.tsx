@@ -1,5 +1,6 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { AuthError } from '../api/drive'
 import { deleteRecipe, sync, useAllTags, useRecipeStore } from '../data/recipeStore'
 import type { AuthUser } from '../auth/googleAuth'
@@ -8,17 +9,36 @@ import { MediaThumb } from '../components/MediaThumb'
 import { SwipeableRow } from '../components/SwipeableRow'
 import { TagFilterPanel } from '../components/TagFilterPanel'
 import { hasTag, removeTag, tagKey } from '../lib/tags'
-import { buildSearchIndex, searchRecipes } from '../search/recipeSearch'
+import { buildSearchIndex, searchRecipes, type SearchHit } from '../search/recipeSearch'
 import { colors, fonts } from '../theme'
 import type { RecipeSummary } from '../types'
 
+/**
+ * A floor on a row's height: card borders and padding, one line of title, and
+ * the gap below it. Only ever used to count how many rows a restored scroll
+ * position sits past, so it must stay under the shortest row a cookbook can
+ * hold — the count may be generous, never short.
+ */
+const MIN_ROW_HEIGHT = 64
+
+/**
+ * How many rows the first frame will render to reach a restored position. Deep
+ * in a long cookbook the exact count would be the whole list in one frame,
+ * which is the jank virtualisation exists to avoid; past this the restore falls
+ * back to scrolling, and the rows arrive a frame later.
+ */
+const MAX_RESTORED_ROWS = 60
+
 type Props = {
   user: AuthUser | null
-  /** Both lifted to the router: they outlive this screen, which unmounts on every open recipe. */
+  /** Lifted to the router: these outlive this screen, which unmounts on every open recipe. */
   selectedTags: string[]
   onSelectedTags: (tags: string[]) => void
   query: string
   onQuery: (query: string) => void
+  /** Where the list was left, lifted for the same reason and read once, at mount. */
+  initialScrollOffset: number
+  onScrollOffset: (offset: number) => void
   onOpen: (recipe: RecipeSummary) => void
   onNew: () => void
   onImport: () => void
@@ -117,6 +137,8 @@ export function RecipeListScreen({
   onSelectedTags,
   query,
   onQuery,
+  initialScrollOffset,
+  onScrollOffset,
   onOpen,
   onNew,
   onImport,
@@ -133,6 +155,38 @@ export function RecipeListScreen({
   const [openFolderId, setOpenFolderId] = useState<string | null>(null)
   const [deletingFolderId, setDeletingFolderId] = useState<string | null>(null)
   const [deleteError, setDeleteError] = useState('')
+  // Frozen at mount: the ref behind this prop follows the finger, so handing a
+  // live value back to the scroll view would be setting its position from its
+  // own position, a hundred milliseconds late.
+  const restoredOffset = useRef(initialScrollOffset).current
+  const listRef = useRef<FlatList<SearchHit<RecipeSummary>>>(null)
+  const restored = useRef(false)
+
+  /**
+   * The second half of the restore, and usually a no-op: `contentOffset` places
+   * the scroll view before its content has been measured, which it only keeps
+   * if the content turns out to be that tall. Asking again once the height is
+   * known covers the case where it did not — and when it did, the scroll view
+   * is already there and ignores it. Once only: after this the position is the
+   * cook's, and a sync that adds a recipe must not move them.
+   */
+  const restoreOffset = useCallback(() => {
+    if (restored.current) return
+    restored.current = true
+    if (restoredOffset > 0) {
+      listRef.current?.scrollToOffset({ offset: restoredOffset, animated: false })
+    }
+  }, [restoredOffset])
+
+  // Scrolling only moves a number nothing renders, so it is recorded straight
+  // into the router's ref — no state, and nothing re-renders between two
+  // frames of a flick.
+  const rememberOffset = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      onScrollOffset(event.nativeEvent.contentOffset.y)
+    },
+    [onScrollOffset],
+  )
 
   // The list is always rendered from cache; refreshing only revalidates.
   const refresh = useCallback(async () => {
@@ -296,6 +350,7 @@ export function RecipeListScreen({
         )}
         <ErrorBanner message={deleteError || error} />
         <FlatList
+          ref={listRef}
           data={filtered}
           keyExtractor={(hit) => hit.recipe.folderId}
           contentContainerStyle={styles.list}
@@ -306,6 +361,23 @@ export function RecipeListScreen({
           keyboardShouldPersistTaps="handled"
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
           onScrollBeginDrag={closeOpenRow}
+          // Coming back from a recipe lands where the cook left off: a cookbook
+          // is browsed by opening one result after another, and being thrown
+          // back to the top of three hundred recipes each time is the scrolling
+          // done twice over.
+          contentOffset={{ x: 0, y: restoredOffset }}
+          // The window has to reach the restored position, or the list would
+          // be scrolled onto rows that have not been rendered yet and paint
+          // blank. Row heights vary with the cover photo and with how a title
+          // wraps, so the count is taken in floors: over-rendering a few rows
+          // costs a little of one frame, falling short costs the first frame.
+          initialNumToRender={Math.min(MAX_RESTORED_ROWS, Math.ceil(restoredOffset / MIN_ROW_HEIGHT) + 10)}
+          onContentSizeChange={restoreOffset}
+          onScroll={rememberOffset}
+          // The resting place is what matters, not the journey: sampled rather
+          // than followed, since the last sample before a tap is within a
+          // fraction of a row of where the finger stopped.
+          scrollEventThrottle={100}
           ListEmptyComponent={
             <Text style={styles.empty}>
               {!recipes.length
